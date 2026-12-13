@@ -7,7 +7,8 @@ It never touches the game. TinyFPS reads Windows' own frame events (ETW) itself,
 ## Features
 
 - **FPS counter** in any corner of the game window, RTSS-style outlined digits.
-- **CPU and GPU usage** lines (off by default). The numbers match Task Manager.
+- **Optional extras**, each off by default: a live **1% low**, a **frame-time graph**, and **CPU and GPU usage** (the numbers match Task Manager).
+- **OBS support**: writes the stats to a text file that an OBS text source can show, so they appear in recordings and streams.
 - **Benchmarks**: press **Ctrl+Shift+F9** to record and again to stop. You get the average FPS, 1% low, 0.1% low and worst frame, plus a CSV of every frame.
 - **Per-game layouts**: each game can have its own corner, offset and size.
 - **Pick your game** from a list of apps that are drawing frames right now, instead of typing exe names.
@@ -46,7 +47,7 @@ Use **Settings > Apps > Installed apps > TinyFPS > Uninstall**, or run `Uninstal
 |---|---|
 | Show counter for | **Only these games** (comma-separated exe names; **Pick...** lists apps drawing frames now) or **whatever app is in front** |
 | Hide when the game isn't the active window | Counter disappears when you alt-tab out |
-| Show | **FPS** (on), **CPU usage**, **GPU usage**. Tick any combination |
+| Show | **FPS** (on), **1% low**, **Frame-time graph**, **CPU usage**, **GPU usage**. Tick any combination |
 | Layout for | Which layout the next three controls edit: **All games**, or one game. Changing a game's layout gives it its own; **Use All games layout** removes it |
 | Position, Offset X / Y, Size | Corner of the game window, distance from the edges, and text size, in pixels |
 | Font, Bold | Any installed font |
@@ -55,6 +56,7 @@ Use **Settings > Apps > Installed apps > TinyFPS > Uninstall**, or run `Uninstal
 | Updates per second | How often the numbers refresh (default 10) |
 | Averaging window (ms) | How much recent frame time the FPS covers. 0 = latest frame only; the default of 100 at 10 updates/sec counts every frame once, so stutters show immediately |
 | Benchmarks folder | Where benchmark results go (default `Documents\TinyFPS\Benchmarks`) |
+| OBS | Writes the stats to `Documents\TinyFPS\OBS stats.txt` for OBS (see below) |
 | Start with Windows | Creates a scheduled task that starts TinyFPS at logon with admin rights, so there's no UAC prompt |
 
 While the settings window is open, the counter shows sample values in the layout you're editing, so you can see changes live.
@@ -72,12 +74,24 @@ Press **Ctrl+Shift+F9** while the counter is showing over your game. The counter
 
 Each run writes `<game> <date time>.csv` with every frame's time, and adds a row to `Summary.csv` for comparing runs.
 
-## CPU and GPU usage
+## The extra lines
 
+- **1% low** is the average FPS of the slowest 1% of frames in the last 10 seconds. It drops when the game stutters, even if the average FPS looks fine.
+- **Frame-time graph** shows the last 2.5 seconds of frame times under the numbers, newest on the right. A flat line means smooth; each spike is a stutter, and its height is how long that frame took.
 - **CPU** is whole-PC usage, measured the same way Task Manager's CPU graph is.
 - **GPU** is the busiest GPU engine (usually 3D), added up across all apps, which is what Task Manager's GPU column shows.
 
-They're sampled once a second, and only while turned on.
+CPU and GPU are sampled once a second, and only while turned on.
+
+## Showing the stats in OBS
+
+The counter is its own window, so OBS's **Game Capture** doesn't see it. Instead, TinyFPS can write the stats to a text file that OBS displays itself:
+
+1. In TinyFPS settings, tick **Write the stats to a text file for OBS** and click **Copy file path**.
+2. In OBS, add a **Text (GDI+)** source, tick **Read from file**, and paste the path.
+3. Style it however you like in OBS (font, color, outline).
+
+It updates with the counter, goes blank when the counter hides, and works with any capture method. The graph isn't included, since it's a picture rather than text.
 
 ## Borderless windows
 

@@ -32,9 +32,21 @@ Ctrl+Shift+F11   Make the active window borderless (or restore it)
 WHAT IT CAN SHOW
 ----------------
 In Settings > Show, tick any of:
-  FPS         frames per second of the game (on by default)
-  CPU usage   whole-PC CPU usage, the same number Task Manager shows
-  GPU usage   the busiest GPU engine, the same number Task Manager shows
+  FPS                frames per second of the game (on by default)
+  1% low             average FPS of the slowest 1% of frames in the last 10
+                     seconds: drops when the game stutters
+  Frame-time graph   the last 2.5 seconds of frame times; spikes are stutters
+  CPU usage          whole-PC CPU usage, the same number Task Manager shows
+  GPU usage          the busiest GPU engine, the same number Task Manager shows
+
+
+OBS (RECORDING AND STREAMING)
+-----------------------------
+OBS's Game Capture can't see the counter, because it's a separate window. Instead:
+1. In Settings, tick "Write the stats to a text file for OBS" and click
+   "Copy file path".
+2. In OBS, add a "Text (GDI+)" source, tick "Read from file" and paste the path.
+The text updates with the counter and goes blank when the counter hides.
 
 
 PER-GAME LAYOUTS

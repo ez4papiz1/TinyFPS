@@ -164,6 +164,9 @@ namespace TinyFps
         public bool ShowFps = true;
         public bool ShowCpu = false;            // whole-PC CPU usage, like Task Manager
         public bool ShowGpu = false;            // busiest GPU engine, like Task Manager
+        public bool ShowLow1 = false;           // live 1% low over the last 10 s
+        public bool ShowGraph = false;          // frame-time graph under the numbers
+        public bool ObsOutput = false;          // write the shown stats to a text file OBS can display
         public string BenchmarkFolder = "";     // empty = Documents\TinyFPS\Benchmarks
         public Dictionary<string, Layout> Layouts = new Dictionary<string, Layout>(StringComparer.OrdinalIgnoreCase);   // exe -> own layout
         public string BorderlessApps = "";      // exe names made borderless automatically
@@ -175,6 +178,12 @@ namespace TinyFps
         }
 
         public static string FilePath { get { return Path.Combine(Folder, "settings.ini"); } }
+
+        // What OBS's "Text (GDI+)" source reads when "Read from file" points at it.
+        public static string ObsFile
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "TinyFPS", "OBS stats.txt"); }
+        }
 
         public string BenchmarkDir
         {
@@ -271,6 +280,9 @@ namespace TinyFps
                         case "ShowFps": s.ShowFps = ParseBool(v, s.ShowFps); break;
                         case "ShowCpu": s.ShowCpu = ParseBool(v, s.ShowCpu); break;
                         case "ShowGpu": s.ShowGpu = ParseBool(v, s.ShowGpu); break;
+                        case "ShowLow1": s.ShowLow1 = ParseBool(v, s.ShowLow1); break;
+                        case "ShowGraph": s.ShowGraph = ParseBool(v, s.ShowGraph); break;
+                        case "ObsOutput": s.ObsOutput = ParseBool(v, s.ObsOutput); break;
                         case "BenchmarkFolder": s.BenchmarkFolder = v; break;
                         case "BorderlessApps": s.BorderlessApps = v; break;
                         case "BorderlessFill": s.BorderlessFill = ParseBool(v, s.BorderlessFill); break;
@@ -313,6 +325,9 @@ namespace TinyFps
             sb.AppendLine("ShowFps=" + ShowFps);
             sb.AppendLine("ShowCpu=" + ShowCpu);
             sb.AppendLine("ShowGpu=" + ShowGpu);
+            sb.AppendLine("ShowLow1=" + ShowLow1);
+            sb.AppendLine("ShowGraph=" + ShowGraph);
+            sb.AppendLine("ObsOutput=" + ObsOutput);
             sb.AppendLine("BenchmarkFolder=" + BenchmarkFolder);
             foreach (var kv in Layouts.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
                 sb.AppendLine("Layout." + kv.Key + "=" + kv.Value);
@@ -633,7 +648,8 @@ namespace TinyFps
                     s.Ms = ms;
                     t.Samples.Enqueue(s);
                 }
-                while (t.Samples.Count > 0 && (now - t.Samples.Peek().Tick > 3000 || t.Samples.Count > 5000))
+                // 10 s of history: enough for the live 1% low (see LiveLow1Ms).
+                while (t.Samples.Count > 0 && (now - t.Samples.Peek().Tick > 10500 || t.Samples.Count > 10000))
                     t.Samples.Dequeue();
 
                 if (now - lastPrune > 5000) { lastPrune = now; PruneLocked(now); }
@@ -692,6 +708,39 @@ namespace TinyFps
                 }
                 return sum > 0 ? n * 1000.0 / sum : -1;
             }
+        }
+
+        public const int LiveLow1Ms = 10000;   // the live 1% low covers this much recent frame time
+
+        // Frame times (ms) of the game's main swap chain covering the last spanMs, oldest first.
+        // Null if the process isn't presenting.
+        public double[] RecentFrameTimes(int pid, int spanMs)
+        {
+            long now = Clock.Now;
+            lock (dataLock)
+            {
+                Track t = BestTrackLocked(pid, now);
+                if (t == null) return null;
+                Sample[] arr = t.Samples.ToArray();
+                double sum = 0;
+                int first = arr.Length;
+                while (first > 0 && sum < spanMs) sum += arr[--first].Ms;
+                var result = new double[arr.Length - first];
+                for (int i = 0; i < result.Length; i++) result[i] = arr[first + i].Ms;
+                return result;
+            }
+        }
+
+        // Live 1% low: average FPS of the slowest 1% of frames over the last LiveLow1Ms. -1 if unknown.
+        public double GetLow1(int pid)
+        {
+            double[] ft = RecentFrameTimes(pid, LiveLow1Ms);
+            if (ft == null || ft.Length < 10) return -1;
+            Array.Sort(ft);
+            int n = Math.Max(1, (int)Math.Ceiling(ft.Length * 0.01));
+            double sum = 0;
+            for (int i = ft.Length - n; i < ft.Length; i++) sum += ft[i];
+            return 1000.0 * n / sum;
         }
 
         // Processes drawing frames right now, with their FPS over the last second (for picking a game).
@@ -1080,16 +1129,17 @@ namespace TinyFps
         }
 
         // lines[0] is drawn at the full font size when firstBig (the FPS line); the rest at 55%.
-        public void Display(string[] lines, bool firstBig, Settings s, Layout layout, Rectangle area)
+        // graph: recent frame times in ms for the frame-time graph under the text, or null for none.
+        public void Display(string[] lines, bool firstBig, double[] graph, Settings s, Layout layout, Rectangle area)
         {
             bool right = layout.Position == Corner.TopRight || layout.Position == Corner.BottomRight;
             bool bottom = layout.Position == Corner.BottomLeft || layout.Position == Corner.BottomRight;
             string key = string.Join("|", string.Join("\n", lines), firstBig, s.FontName,
                 layout.FontSize.ToString(CultureInfo.InvariantCulture), s.Bold, s.TextColor.ToArgb(), s.OpacityPercent, s.Outline, right);
-            bool newBitmap = key != renderedKey;
+            bool newBitmap = key != renderedKey || graph != null;   // the graph moves every update
             if (newBitmap)
             {
-                using (Bitmap bmp = Render(lines, firstBig, s, layout.FontSize, right))
+                using (Bitmap bmp = Render(lines, firstBig, graph, s, layout.FontSize, right))
                 {
                     IntPtr old = hBitmap;
                     hBitmap = bmp.GetHbitmap(Color.FromArgb(0));
@@ -1150,7 +1200,7 @@ namespace TinyFps
         FontFamily family;
         string familyFor;
 
-        Bitmap Render(string[] lines, bool firstBig, Settings s, float fontSize, bool rightAlign)
+        Bitmap Render(string[] lines, bool firstBig, double[] graph, Settings s, float fontSize, bool rightAlign)
         {
             if (family == null || familyFor != s.FontName)
             {
@@ -1163,7 +1213,7 @@ namespace TinyFps
             if (!fam.IsStyleAvailable(style))
                 style = fam.IsStyleAvailable(FontStyle.Regular) ? FontStyle.Regular : FontStyle.Bold;
 
-            int n = Math.Max(1, lines.Length);
+            int n = lines.Length > 0 || graph == null ? Math.Max(1, lines.Length) : 0;   // graph only: no text lines
             var paths = new GraphicsPath[n];
             var outlines = new float[n];
             var boxes = new RectangleF[n];   // template box per line
@@ -1196,6 +1246,7 @@ namespace TinyFps
                     }
                 }
 
+                if (graph != null) width = Math.Max(width, fontSize * 3f);   // the graph is at least this wide
                 int pad = (int)Math.Ceiling(maxOutline) + 2;
                 float y = pad;
                 for (int i = 0; i < n; i++)
@@ -1209,6 +1260,15 @@ namespace TinyFps
                         paths[i].Transform(m);
                     }
                     y += Math.Max(tb.Height, b.Height) + (i + 1 < n ? tb.Height * 0.35f + outlines[i] : 0);
+                }
+
+                // Frame-time graph under the text, as wide as the widest line (at least 3x the font size).
+                RectangleF graphBox = RectangleF.Empty;
+                if (graph != null)
+                {
+                    float gh = Math.Max(16f, fontSize * 0.8f), gap = fontSize * 0.25f + maxOutline;
+                    graphBox = new RectangleF(pad, y + gap, width, gh);
+                    y += gap + gh;
                 }
 
                 int w = (int)Math.Ceiling(width) + pad * 2;
@@ -1234,12 +1294,67 @@ namespace TinyFps
                         using (var brush = new SolidBrush(Color.FromArgb(alpha, s.TextColor)))
                             g.FillPath(brush, paths[i]);
                     }
+                    if (graph != null) DrawGraph(g, graph, graphBox, s, alpha, Math.Max(1.5f, fontSize * 0.05f));
                 }
                 return bmp;
             }
             finally
             {
                 foreach (GraphicsPath p in paths) if (p != null) p.Dispose();
+            }
+        }
+
+        // Steps the graph's height snaps to, in ms (120, 60, 30, 20, 15, 10, 5, 2 FPS), so it doesn't
+        // rescale every update.
+        static readonly double[] GraphScales = { 8.33, 16.67, 33.33, 50, 66.67, 100, 200, 500 };
+
+        // Newest frame on the right; each pixel column shows the slowest frame in its slice of time, so a
+        // single hitch is never averaged away. Flat line = smooth; spikes = stutter.
+        static void DrawGraph(Graphics g, double[] ft, RectangleF box, Settings s, int alpha, float lineWidth)
+        {
+            int cols = Math.Max(2, (int)box.Width);
+            var peak = new double[cols];
+            double total = 0;
+            foreach (double v in ft) total += v;
+            if (ft.Length > 0 && total > 0)
+            {
+                double t = 0;
+                foreach (double v in ft)
+                {
+                    t += v;
+                    int c = Math.Min(cols - 1, (int)(t / total * cols));
+                    if (v > peak[c]) peak[c] = v;
+                }
+                for (int c = 1; c < cols; c++) if (peak[c] == 0) peak[c] = peak[c - 1];   // fewer frames than pixels
+                for (int c = cols - 2; c >= 0; c--) if (peak[c] == 0) peak[c] = peak[c + 1];
+            }
+
+            double[] sorted = (double[])ft.Clone();
+            Array.Sort(sorted);
+            double median = sorted.Length > 0 ? sorted[sorted.Length / 2] : 16.67;
+            double top = Math.Max(median * 2, sorted.Length > 0 ? sorted[sorted.Length - 1] : 0);
+            double scale = GraphScales[GraphScales.Length - 1];
+            foreach (double sc in GraphScales) if (sc >= top) { scale = sc; break; }
+
+            var pts = new PointF[cols];
+            for (int c = 0; c < cols; c++)
+            {
+                float frac = (float)Math.Min(1.0, peak[c] / scale);
+                pts[c] = new PointF(box.Left + c * box.Width / (cols - 1), box.Bottom - frac * box.Height);
+            }
+
+            using (var baseline = new Pen(Color.FromArgb(alpha * 90 / 255, s.TextColor), 1f))
+                g.DrawLine(baseline, box.Left, box.Bottom, box.Right, box.Bottom);
+            if (s.Outline)
+                using (var pen = new Pen(Color.FromArgb(alpha * 210 / 255, 0, 0, 0), lineWidth * 3))
+                {
+                    pen.LineJoin = LineJoin.Round;
+                    g.DrawLines(pen, pts);
+                }
+            using (var pen = new Pen(Color.FromArgb(alpha, s.TextColor), lineWidth))
+            {
+                pen.LineJoin = LineJoin.Round;
+                g.DrawLines(pen, pts);
             }
         }
 
@@ -1395,7 +1510,7 @@ namespace TinyFps
         {
             if (exiting) return;
             bool preview = settingsForm != null && settingsForm.Visible;
-            if (userHidden && !preview) { overlay.HideOverlay(); return; }
+            if (userHidden && !preview) { overlay.HideOverlay(); WriteObs(""); return; }
 
             int fgPid = Native.ForegroundPid();
             int pid;
@@ -1413,15 +1528,19 @@ namespace TinyFps
             }
 
             stats.Want(settings.ShowCpu, settings.ShowGpu);
-            string fpsText, cpuText, gpuText, exe;
+            string fpsText, lowText, cpuText, gpuText, exe;
+            double[] graph = null;
             Rectangle area;
             if (fps >= 0)
             {
                 shownPid = pid;
                 exe = ExeOf(pid);
                 fpsText = ((int)Math.Round(fps)).ToString(CultureInfo.InvariantCulture);
+                double low = settings.ShowLow1 ? source.GetLow1(pid) : -1;
+                lowText = low >= 0 ? ((int)Math.Round(low)).ToString(CultureInfo.InvariantCulture) : "--";
                 cpuText = stats.CpuPercent >= 0 ? stats.CpuPercent + "%" : "--";
                 gpuText = stats.GpuPercent >= 0 ? stats.GpuPercent + "%" : "--";
+                if (settings.ShowGraph) graph = source.RecentFrameTimes(pid, GraphSpanMs);
                 area = TargetArea(pid);
             }
             else if (preview)
@@ -1429,24 +1548,42 @@ namespace TinyFps
                 // Sample values so settings changes are visible right away, in the layout being edited.
                 exe = settingsForm.LayoutExe;
                 fpsText = "60";
+                lowText = "48";
                 cpuText = "25%";
                 gpuText = "90%";
+                if (settings.ShowGraph) graph = SampleGraph();
                 area = Screen.PrimaryScreen.Bounds;
             }
             else
             {
                 shownPid = -1;
                 overlay.HideOverlay();
+                WriteObs("");
                 return;
             }
 
             var lines = new List<string>();
-            bool showFps = settings.ShowFps || (!settings.ShowCpu && !settings.ShowGpu);
+            bool showFps = settings.ShowFps || (!settings.ShowLow1 && !settings.ShowCpu && !settings.ShowGpu && !settings.ShowGraph);
             if (showFps) lines.Add(fpsText);
+            if (settings.ShowLow1) lines.Add("1% low " + lowText);
             if (settings.ShowCpu) lines.Add("CPU " + cpuText);
             if (settings.ShowGpu) lines.Add("GPU " + gpuText);
-            if (source.IsRecording) lines[0] += " REC";
-            overlay.Display(lines.ToArray(), showFps, settings, settings.LayoutFor(exe), area);
+            if (source.IsRecording)
+            {
+                if (lines.Count > 0) lines[0] += " REC";
+                else lines.Add("REC");
+            }
+            overlay.Display(lines.ToArray(), showFps, graph, settings, settings.LayoutFor(exe), area);
+
+            if (!preview || fps >= 0)
+            {
+                var obs = new List<string>();
+                if (showFps) obs.Add(fpsText + " FPS");
+                if (settings.ShowLow1) obs.Add("1% low " + lowText + " FPS");
+                if (settings.ShowCpu) obs.Add("CPU " + cpuText);
+                if (settings.ShowGpu) obs.Add("GPU " + gpuText);
+                WriteObs(string.Join("\r\n", obs.ToArray()));
+            }
 
             // Fullscreen games often make their own window topmost when they take focus, which puts it above
             // ours. While the game is in front, claim the top spot on every tick instead of once a second.
@@ -1463,6 +1600,43 @@ namespace TinyFps
                 int state;
                 exclusiveFullscreen = Native.SHQueryUserNotificationState(out state) == 0 && state == 3 /* QUNS_RUNNING_D3D_FULL_SCREEN */;
             }
+        }
+
+        const int GraphSpanMs = 2500;   // how much recent time the frame-time graph covers
+
+        // A steady 60 FPS with two hitches, so the graph shows up in the settings preview.
+        static double[] SampleGraph()
+        {
+            var ft = new double[150];
+            for (int i = 0; i < ft.Length; i++) ft[i] = 16.67 + Math.Sin(i * 0.7) * 1.2;
+            ft[60] = 41;
+            ft[110] = 29;
+            return ft;
+        }
+
+        string lastObs;
+
+        // Keeps Documents\TinyFPS\OBS stats.txt in step with the counter, for an OBS "Text (GDI+)" source
+        // set to "Read from file". Written only when the text changes, swapped in whole so OBS never
+        // reads half a file. Emptied when the counter hides, or once when the option is turned off.
+        void WriteObs(string text)
+        {
+            if (!settings.ObsOutput)
+            {
+                if (string.IsNullOrEmpty(lastObs)) return;
+                text = "";
+            }
+            if (text == lastObs) return;
+            string file = Settings.ObsFile, tmp = file + ".tmp";
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file));
+                File.WriteAllText(tmp, text, new UTF8Encoding(true));
+                if (File.Exists(file)) File.Replace(tmp, file, null);
+                else File.Move(tmp, file);
+                lastObs = text;
+            }
+            catch { /* OBS may be reading it right now: try again next update */ }
         }
 
         void ToggleBenchmark()
@@ -1635,6 +1809,7 @@ namespace TinyFps
             try { Native.UnregisterHotKey(overlay.Handle, HotkeyId); } catch { }
             try { Native.UnregisterHotKey(overlay.Handle, BorderlessHotkeyId); } catch { }
             try { Native.UnregisterHotKey(overlay.Handle, BenchmarkHotkeyId); } catch { }
+            WriteObs("");   // don't leave the last numbers showing in OBS
             source.Dispose();
             stats.Dispose();
             tray.Visible = false;
@@ -1776,6 +1951,7 @@ namespace TinyFps
         readonly TextBox txtApps = new TextBox(), txtBench = new TextBox();
         readonly CheckBox chkHideInactive = new CheckBox(), chkBold = new CheckBox(), chkOutline = new CheckBox(), chkAutostart = new CheckBox();
         readonly CheckBox chkFps = new CheckBox(), chkCpu = new CheckBox(), chkGpu = new CheckBox();
+        readonly CheckBox chkLow1 = new CheckBox(), chkGraph = new CheckBox(), chkObs = new CheckBox();
         readonly ComboBox cmbPosition = new ComboBox(), cmbFont = new ComboBox(), cmbLayout = new ComboBox();
         readonly NumericUpDown numX = new NumericUpDown(), numY = new NumericUpDown(), numSize = new NumericUpDown();
         readonly NumericUpDown numOpacity = new NumericUpDown(), numRate = new NumericUpDown(), numWindow = new NumericUpDown();
@@ -1848,8 +2024,12 @@ namespace TinyFps
             chkFps.Text = "FPS";
             chkCpu.Text = "CPU usage";
             chkGpu.Text = "GPU usage";
-            foreach (CheckBox c in new[] { chkFps, chkCpu, chkGpu }) c.AutoSize = true;
-            AddRow(grid, "Show", Flow(chkFps, chkCpu, chkGpu));
+            chkLow1.Text = "1% low";
+            chkGraph.Text = "Frame-time graph";
+            foreach (CheckBox c in new[] { chkFps, chkLow1, chkGraph, chkCpu, chkGpu }) c.AutoSize = true;
+            AddRow(grid, "Show", Flow(chkFps, chkLow1, chkGraph));
+            AddRow(grid, "", Flow(chkCpu, chkGpu));
+            AddRow(grid, "", Hint("1% low: average FPS of the slowest 1% of frames in the last 10 seconds.\r\nGraph: the last 2.5 seconds of frame times. Spikes are stutters."));
 
             // Layout: global, or per game
             cmbLayout.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -1911,6 +2091,14 @@ namespace TinyFps
             };
             AddRow(grid, "Benchmarks folder", Flow(txtBench, browseBench, openBench));
             AddRow(grid, "", Hint("Ctrl+Shift+F9 starts and stops a benchmark of the game the counter is showing."));
+
+            // OBS
+            chkObs.Text = "Write the stats to a text file for OBS";
+            chkObs.AutoSize = true;
+            var copyObs = new Button { Text = "Copy file path", AutoSize = true };
+            copyObs.Click += delegate { try { Clipboard.SetText(Settings.ObsFile); } catch { } };
+            AddRow(grid, "OBS", Flow(chkObs, copyObs));
+            AddRow(grid, "", Hint("In OBS, add a \"Text (GDI+)\" source, tick \"Read from file\" and pick this file.\r\nIt shows in recordings and streams, including Game Capture."));
 
             chkAutostart.Text = "Start with Windows (no UAC prompt)";
             chkAutostart.AutoSize = true;
@@ -2004,6 +2192,9 @@ namespace TinyFps
             chkFps.Checked = s.ShowFps;
             chkCpu.Checked = s.ShowCpu;
             chkGpu.Checked = s.ShowGpu;
+            chkLow1.Checked = s.ShowLow1;
+            chkGraph.Checked = s.ShowGraph;
+            chkObs.Checked = s.ObsOutput;
             globalLayout = s.GlobalLayout();
             layouts = s.Clone().Layouts;
             layoutExe = "";
@@ -2037,6 +2228,9 @@ namespace TinyFps
             chkFps.CheckedChanged += live;
             chkCpu.CheckedChanged += live;
             chkGpu.CheckedChanged += live;
+            chkLow1.CheckedChanged += live;
+            chkGraph.CheckedChanged += live;
+            chkObs.CheckedChanged += live;
             numOpacity.ValueChanged += live;
             chkOutline.CheckedChanged += live;
             numRate.ValueChanged += live;
@@ -2053,6 +2247,9 @@ namespace TinyFps
             s.ShowFps = chkFps.Checked;
             s.ShowCpu = chkCpu.Checked;
             s.ShowGpu = chkGpu.Checked;
+            s.ShowLow1 = chkLow1.Checked;
+            s.ShowGraph = chkGraph.Checked;
+            s.ObsOutput = chkObs.Checked;
             s.Position = globalLayout.Position;
             s.OffsetX = globalLayout.OffsetX;
             s.OffsetY = globalLayout.OffsetY;
