@@ -21,15 +21,15 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("TinyFPS Setup")]
 [assembly: AssemblyProduct("TinyFPS")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace TinyFpsSetup
 {
     static class Program
     {
         public const string AppName = "TinyFPS";
-        public const string Version = "1.1.0";
+        public const string Version = "1.2.0";
         public const string AppExe = "TinyFPS.exe";
         public const string UninstallExe = "Uninstall.exe";
         public static readonly string[] DocFiles = { "README.txt", "LICENSE.txt" };

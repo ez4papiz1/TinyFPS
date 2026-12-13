@@ -1,4 +1,4 @@
-TinyFPS 1.1.0
+TinyFPS 1.2.0
 =============
 
 A tiny FPS counter for Windows. It shows the number in a corner of your game and
