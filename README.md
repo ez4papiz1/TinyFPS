@@ -7,7 +7,7 @@ It never touches the game. TinyFPS reads Windows' own frame events (ETW) itself,
 ## Features
 
 - **FPS counter** in any corner of the game window, RTSS-style outlined digits.
-- **Optional extras**, each off by default: a live **1% low**, a **frame-time graph**, and **CPU and GPU usage** (the numbers match Task Manager).
+- **Optional extras**, each off by default: a live **1% low**, a **frame-time graph**, **CPU and GPU usage** (the numbers match Task Manager), and **GPU temperature, clock, VRAM and power**.
 - **OBS support**: writes the stats to a text file that an OBS text source can show, so they appear in recordings and streams.
 - **Benchmarks**: press **Ctrl+Shift+F9** to record and again to stop. You get the average FPS, 1% low, 0.1% low and worst frame, plus a CSV of every frame.
 - **Per-game layouts**: each game can have its own corner, offset and size.
@@ -47,7 +47,7 @@ Use **Settings > Apps > Installed apps > TinyFPS > Uninstall**, or run `Uninstal
 |---|---|
 | Show counter for | **Only these games** (comma-separated exe names; **Pick...** lists apps drawing frames now) or **whatever app is in front** |
 | Hide when the game isn't the active window | Counter disappears when you alt-tab out |
-| Show | **FPS** (on), **1% low**, **Frame-time graph**, **CPU usage**, **GPU usage**. Tick any combination |
+| Show | **FPS** (on), **1% low**, **Frame-time graph**, **CPU usage**, **GPU usage**, **GPU temperature**, **GPU clock**, **VRAM**, **GPU power**. Tick any combination |
 | Layout for | Which layout the next three controls edit: **All games**, or one game. Changing a game's layout gives it its own; **Use All games layout** removes it |
 | Position, Offset X / Y, Size | Corner of the game window, distance from the edges, and text size, in pixels |
 | Font, Bold | Any installed font |
@@ -81,7 +81,13 @@ Each run writes `<game> <date time>.csv` with every frame's time, and adds a row
 - **CPU** is whole-PC usage, measured the same way Task Manager's CPU graph is.
 - **GPU** is the busiest GPU engine (usually 3D), added up across all apps, which is what Task Manager's GPU column shows.
 
-CPU and GPU are sampled once a second, and only while turned on.
+- **GPU temperature, clock and power** come from the graphics driver:
+  - **NVIDIA**: read through NVIDIA's own library that comes with the driver. Power is shown in **watts**.
+  - **AMD, Intel, Qualcomm and others**: read through the same Windows interface Task Manager uses. Power is shown as a **percentage** of the GPU's power limit, because Windows doesn't report watts.
+  - Shows **--** when the driver doesn't report a reading. That's common on older drivers, some integrated GPUs, and always in virtual machines.
+- **VRAM** is the video memory in use, like Task Manager. For integrated GPUs, which have no memory of their own, it's the system memory the GPU is using.
+
+CPU, GPU and the GPU readings are sampled once a second, and only while turned on.
 
 ## Showing the stats in OBS
 
@@ -106,10 +112,6 @@ Set the game to **Windowed** mode first. A game in exclusive fullscreen already 
 ## Fullscreen games
 
 The FPS is measured the same way in every display mode. Drawing it on top is the only part that depends on the mode. In **Fullscreen**, Windows 10/11 normally keeps the desktop compositor running (fullscreen optimizations), so the counter shows. If a game takes true exclusive control of the screen, nothing outside the game can draw over it; the tray menu's status line says so. Switch that game to **Windowed** or borderless.
-
-## About the RTSS font
-
-RTSS's default font is RivaTuner's own built-in vector font, so no other app can use it. The closest match is **Unispace**, the font most people pick in RTSS/Afterburner. TinyFPS uses Unispace automatically if it's installed; otherwise it falls back to Consolas Bold, which looks very similar with the outline on.
 
 ## Building from source
 

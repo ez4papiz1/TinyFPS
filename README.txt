@@ -38,6 +38,14 @@ In Settings > Show, tick any of:
   Frame-time graph   the last 2.5 seconds of frame times; spikes are stutters
   CPU usage          whole-PC CPU usage, the same number Task Manager shows
   GPU usage          the busiest GPU engine, the same number Task Manager shows
+  GPU temperature    from the graphics driver
+  GPU clock          the GPU's core clock, from the graphics driver
+  VRAM               video memory in use (system memory for integrated GPUs)
+  GPU power          watts on NVIDIA; a percentage of the GPU's power limit on
+                     other GPUs, because Windows doesn't report watts for them
+
+Temperature, clock and power show "--" when the graphics driver doesn't report
+them: common on older drivers and integrated GPUs, and always in virtual machines.
 
 
 OBS (RECORDING AND STREAMING)

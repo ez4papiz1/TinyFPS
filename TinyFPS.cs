@@ -164,6 +164,10 @@ namespace TinyFps
         public bool ShowFps = true;
         public bool ShowCpu = false;            // whole-PC CPU usage, like Task Manager
         public bool ShowGpu = false;            // busiest GPU engine, like Task Manager
+        public bool ShowGpuTemp = false;        // GPU temperature, if the driver reports it
+        public bool ShowGpuClock = false;       // GPU core clock, if the driver reports it
+        public bool ShowVram = false;           // video memory in use
+        public bool ShowGpuPower = false;       // GPU power: watts on NVIDIA, % of its limit elsewhere
         public bool ShowLow1 = false;           // live 1% low over the last 10 s
         public bool ShowGraph = false;          // frame-time graph under the numbers
         public bool ObsOutput = false;          // write the shown stats to a text file OBS can display
@@ -280,6 +284,10 @@ namespace TinyFps
                         case "ShowFps": s.ShowFps = ParseBool(v, s.ShowFps); break;
                         case "ShowCpu": s.ShowCpu = ParseBool(v, s.ShowCpu); break;
                         case "ShowGpu": s.ShowGpu = ParseBool(v, s.ShowGpu); break;
+                        case "ShowGpuTemp": s.ShowGpuTemp = ParseBool(v, s.ShowGpuTemp); break;
+                        case "ShowGpuClock": s.ShowGpuClock = ParseBool(v, s.ShowGpuClock); break;
+                        case "ShowVram": s.ShowVram = ParseBool(v, s.ShowVram); break;
+                        case "ShowGpuPower": s.ShowGpuPower = ParseBool(v, s.ShowGpuPower); break;
                         case "ShowLow1": s.ShowLow1 = ParseBool(v, s.ShowLow1); break;
                         case "ShowGraph": s.ShowGraph = ParseBool(v, s.ShowGraph); break;
                         case "ObsOutput": s.ObsOutput = ParseBool(v, s.ObsOutput); break;
@@ -325,6 +333,10 @@ namespace TinyFps
             sb.AppendLine("ShowFps=" + ShowFps);
             sb.AppendLine("ShowCpu=" + ShowCpu);
             sb.AppendLine("ShowGpu=" + ShowGpu);
+            sb.AppendLine("ShowGpuTemp=" + ShowGpuTemp);
+            sb.AppendLine("ShowGpuClock=" + ShowGpuClock);
+            sb.AppendLine("ShowVram=" + ShowVram);
+            sb.AppendLine("ShowGpuPower=" + ShowGpuPower);
             sb.AppendLine("ShowLow1=" + ShowLow1);
             sb.AppendLine("ShowGraph=" + ShowGraph);
             sb.AppendLine("ObsOutput=" + ObsOutput);
@@ -883,20 +895,24 @@ namespace TinyFps
         Dictionary<string, CounterSample> lastGpu = new Dictionary<string, CounterSample>();
         PerformanceCounterCategory gpuCategory;
         bool gpuUnavailable;
-        volatile bool wantCpu, wantGpu;
+        volatile bool wantCpu, wantGpu, wantSensors, wantVram;
         int busy;
+        readonly GpuSensors sensors = new GpuSensors();
 
         public volatile int CpuPercent = -1, GpuPercent = -1;   // -1 = not measured (yet)
+        public GpuSensors Sensors { get { return sensors; } }
 
         public SystemStats()
         {
             timer = new System.Threading.Timer(_ => Sample(), null, 0, 1000);
         }
 
-        public void Want(bool cpu, bool gpu)
+        public void Want(bool cpu, bool gpu, bool gpuSensors, bool vram)
         {
             wantCpu = cpu;
             wantGpu = gpu;
+            wantSensors = gpuSensors;
+            wantVram = vram;
         }
 
         void Sample()
@@ -908,6 +924,8 @@ namespace TinyFps
                 else { CpuPercent = -1; lastKernel = 0; }
                 if (wantGpu) SampleGpu();
                 else { GpuPercent = -1; lastGpu.Clear(); }
+                if (wantSensors) sensors.SampleSensors();
+                if (wantVram) sensors.SampleVram();
             }
             catch { }
             finally { busy = 0; }
@@ -955,7 +973,179 @@ namespace TinyFps
             if (!first) GpuPercent = (int)Math.Round(Math.Min(100, byType.Count == 0 ? 0 : byType.Values.Max()));
         }
 
-        public void Dispose() { timer.Dispose(); }
+        public void Dispose()
+        {
+            timer.Dispose();
+            sensors.Dispose();
+        }
+    }
+
+    // GPU temperature, core clock, power and VRAM, read without touching any game:
+    //  - NVIDIA: NVML (nvml.dll, installed with the NVIDIA driver). Power in watts.
+    //  - Everything else: the same Windows queries Task Manager uses (D3DKMT "perf data"), which
+    //    work when the GPU driver fills them in (WDDM 2.4+). Power there is a percentage.
+    //  - VRAM: Windows' "GPU Adapter Memory" counters, for any GPU.
+    // Anything the driver doesn't report stays -1 / empty, and the overlay shows "--".
+    // Called on SystemStats' background thread only.
+    class GpuSensors : IDisposable
+    {
+        public volatile int TempC = -1, ClockMhz = -1;
+        public volatile string Power = "";
+        public long VramBytes = -1;
+
+        // ---- NVML (NVIDIA)
+        [StructLayout(LayoutKind.Sequential)] struct NvmlMemory { public ulong Total, Free, Used; }
+        [DllImport("nvml.dll", EntryPoint = "nvmlInit_v2")] static extern int NvmlInit();
+        [DllImport("nvml.dll", EntryPoint = "nvmlShutdown")] static extern int NvmlShutdown();
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetHandleByIndex_v2")] static extern int NvmlDevice(uint index, out IntPtr device);
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetTemperature")] static extern int NvmlTemp(IntPtr device, int sensor, out uint celsius);
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetClockInfo")] static extern int NvmlClock(IntPtr device, int type, out uint mhz);
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetPowerUsage")] static extern int NvmlPower(IntPtr device, out uint milliwatts);
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetMemoryInfo")] static extern int NvmlMemoryInfo(IntPtr device, out NvmlMemory memory);
+
+        // ---- D3DKMT (any WDDM driver)
+        [StructLayout(LayoutKind.Sequential)] struct EnumAdapters2 { public uint NumAdapters; public IntPtr Adapters; }
+        [StructLayout(LayoutKind.Sequential)] struct QueryAdapterInfo { public uint Adapter; public int Type; public IntPtr Data; public uint DataSize; }
+        [DllImport("gdi32.dll")] static extern int D3DKMTEnumAdapters2(ref EnumAdapters2 e);
+        [DllImport("gdi32.dll")] static extern int D3DKMTQueryAdapterInfo(ref QueryAdapterInfo q);
+        [DllImport("gdi32.dll")] static extern int D3DKMTCloseAdapter(ref uint adapter);
+
+        const int AdapterInfoSize = 20;   // D3DKMT_ADAPTERINFO
+        const int PerfDataSize = 64;      // D3DKMT_ADAPTER_PERFDATA and D3DKMT_NODE_PERFDATA
+        // KMTQAITYPE_ADAPTERPERFDATA and KMTQAITYPE_NODEPERFDATA, as in the Windows header (the same values
+        // System Informer and LibreHardwareMonitor use). Both structs are 64 bytes, so there's no guessing
+        // between values: a wrong one could be accepted and return nonsense. Unsupported means "--".
+        const int AdapterPerfType = 62, NodePerfType = 61;
+
+        bool started, nvml;
+        IntPtr nvDevice;
+        uint[] adapters = new uint[0];
+        uint kmtAdapter;
+        bool clockUnsupported;
+        PerformanceCounterCategory memCategory;
+
+        void Start()
+        {
+            if (started) return;
+            started = true;
+            try
+            {
+                if (File.Exists(Path.Combine(Environment.SystemDirectory, "nvml.dll")) && NvmlInit() == 0 && NvmlDevice(0, out nvDevice) == 0)
+                {
+                    nvml = true;
+                    return;
+                }
+            }
+            catch { }   // no NVIDIA driver, or one built for another CPU architecture
+            try { OpenAdapters(); } catch { }
+        }
+
+        void OpenAdapters()
+        {
+            var e = new EnumAdapters2();
+            if (D3DKMTEnumAdapters2(ref e) != 0 || e.NumAdapters == 0) return;
+            e.Adapters = Marshal.AllocHGlobal((int)e.NumAdapters * AdapterInfoSize);
+            try
+            {
+                if (D3DKMTEnumAdapters2(ref e) != 0) return;
+                adapters = new uint[e.NumAdapters];
+                for (int i = 0; i < adapters.Length; i++) adapters[i] = (uint)Marshal.ReadInt32(e.Adapters, i * AdapterInfoSize);
+            }
+            finally { Marshal.FreeHGlobal(e.Adapters); }
+
+            // Use the adapter that reports a temperature (the GPU with sensors), else the first that
+            // reports anything. Software and virtual adapters report nothing and are skipped.
+            uint fallback = 0;
+            foreach (uint a in adapters)
+            {
+                IntPtr data = QueryPerf(a, AdapterPerfType, 0, 0, false);
+                if (data == IntPtr.Zero) continue;
+                int temp = Marshal.ReadInt32(data, 56);
+                Marshal.FreeHGlobal(data);
+                if (temp > 0 && temp < 1500) { kmtAdapter = a; return; }
+                if (fallback == 0) fallback = a;
+            }
+            kmtAdapter = fallback;
+        }
+
+        // Runs one perf-data query; returns its buffer (caller frees) or zero if Windows refused it.
+        static IntPtr QueryPerf(uint adapter, int type, int first, int second, bool node)
+        {
+            IntPtr data = Marshal.AllocHGlobal(PerfDataSize);
+            Marshal.Copy(new byte[PerfDataSize], 0, data, PerfDataSize);
+            Marshal.WriteInt32(data, 0, first);    // NodeOrdinal, or PhysicalAdapterIndex for the adapter query
+            if (node) Marshal.WriteInt32(data, 4, second);
+            var q = new QueryAdapterInfo { Adapter = adapter, Type = type, Data = data, DataSize = PerfDataSize };
+            if (D3DKMTQueryAdapterInfo(ref q) == 0) return data;
+            Marshal.FreeHGlobal(data);
+            return IntPtr.Zero;
+        }
+
+        public void SampleSensors()
+        {
+            Start();
+            if (nvml)
+            {
+                uint v;
+                TempC = NvmlTemp(nvDevice, 0, out v) == 0 ? (int)v : -1;            // NVML_TEMPERATURE_GPU
+                ClockMhz = NvmlClock(nvDevice, 0, out v) == 0 ? (int)v : -1;       // NVML_CLOCK_GRAPHICS
+                Power = NvmlPower(nvDevice, out v) == 0 ? (v / 1000) + " W" : "";
+                return;
+            }
+            if (kmtAdapter == 0) return;
+
+            IntPtr data = QueryPerf(kmtAdapter, AdapterPerfType, 0, 0, false);
+            if (data != IntPtr.Zero)
+            {
+                int temp = Marshal.ReadInt32(data, 56), power = Marshal.ReadInt32(data, 52);
+                TempC = temp > 0 && temp < 1500 ? (int)Math.Round(temp / 10.0) : -1;   // tenths of a degree
+                Power = power > 0 && power <= 1000 ? (int)Math.Round(power / 10.0) + "%" : "";   // tenths of a percent
+                Marshal.FreeHGlobal(data);
+            }
+
+            // Core clock: node 0 is the 3D engine on practically every GPU.
+            if (clockUnsupported) return;
+            IntPtr node = QueryPerf(kmtAdapter, NodePerfType, 0, 0, true);
+            if (node == IntPtr.Zero) { clockUnsupported = true; return; }   // not reported: stop asking
+            long hz = Marshal.ReadInt64(node, 8);
+            ClockMhz = hz > 0 && hz < 10000000000L ? (int)(hz / 1000000) : -1;
+            Marshal.FreeHGlobal(node);
+        }
+
+        // Dedicated video memory in use on the busiest GPU. Integrated GPUs (no real dedicated memory)
+        // show the system memory they're using instead, like Task Manager's "Shared GPU memory".
+        public void SampleVram()
+        {
+            Start();
+            if (nvml)
+            {
+                NvmlMemory m;
+                if (NvmlMemoryInfo(nvDevice, out m) == 0) { Interlocked.Exchange(ref VramBytes, (long)m.Used); return; }
+            }
+            if (memCategory == null)
+            {
+                if (!PerformanceCounterCategory.Exists("GPU Adapter Memory")) return;
+                memCategory = new PerformanceCounterCategory("GPU Adapter Memory");
+            }
+            InstanceDataCollectionCollection all = memCategory.ReadCategory();
+            long dedicated = MaxOf(all, "Dedicated Usage"), shared = MaxOf(all, "Shared Usage");
+            long used = dedicated >= 64L * 1048576 ? dedicated : shared;
+            if (used > 0) Interlocked.Exchange(ref VramBytes, used);   // 0 = counters not filled in yet
+        }
+
+        static long MaxOf(InstanceDataCollectionCollection all, string counter)
+        {
+            long max = 0;
+            if (!all.Contains(counter)) return 0;
+            foreach (InstanceData d in all[counter].Values) max = Math.Max(max, d.RawValue);
+            return max;
+        }
+
+        public void Dispose()
+        {
+            try { if (nvml) NvmlShutdown(); } catch { }
+            for (int i = 0; i < adapters.Length; i++) { try { D3DKMTCloseAdapter(ref adapters[i]); } catch { } }
+        }
     }
 
     static class Etw
@@ -1527,8 +1717,9 @@ namespace TinyFps
                 if (fps >= 0 && settings.HideWhenNotActive && fgPid != pid && !preview) fps = -1;
             }
 
-            stats.Want(settings.ShowCpu, settings.ShowGpu);
-            string fpsText, lowText, cpuText, gpuText, exe;
+            stats.Want(settings.ShowCpu, settings.ShowGpu,
+                settings.ShowGpuTemp || settings.ShowGpuClock || settings.ShowGpuPower, settings.ShowVram);
+            string fpsText, lowText, cpuText, gpuText, tempText, clockText, vramText, powerText, exe;
             double[] graph = null;
             Rectangle area;
             if (fps >= 0)
@@ -1540,6 +1731,13 @@ namespace TinyFps
                 lowText = low >= 0 ? ((int)Math.Round(low)).ToString(CultureInfo.InvariantCulture) : "--";
                 cpuText = stats.CpuPercent >= 0 ? stats.CpuPercent + "%" : "--";
                 gpuText = stats.GpuPercent >= 0 ? stats.GpuPercent + "%" : "--";
+                GpuSensors g = stats.Sensors;
+                tempText = g.TempC >= 0 ? g.TempC + "°C" : "--";
+                clockText = g.ClockMhz >= 0 ? g.ClockMhz + " MHz" : "--";
+                long vram = Interlocked.Read(ref g.VramBytes);
+                vramText = vram < 0 ? "--" : vram < 1L << 30 ? (vram >> 20) + " MB"
+                    : (vram / (double)(1L << 30)).ToString("0.0", CultureInfo.InvariantCulture) + " GB";
+                powerText = g.Power.Length > 0 ? g.Power : "--";
                 if (settings.ShowGraph) graph = source.RecentFrameTimes(pid, GraphSpanMs);
                 area = TargetArea(pid);
             }
@@ -1551,6 +1749,10 @@ namespace TinyFps
                 lowText = "48";
                 cpuText = "25%";
                 gpuText = "90%";
+                tempText = "65°C";
+                clockText = "1980 MHz";
+                vramText = "6.2 GB";
+                powerText = "180 W";
                 if (settings.ShowGraph) graph = SampleGraph();
                 area = Screen.PrimaryScreen.Bounds;
             }
@@ -1562,12 +1764,20 @@ namespace TinyFps
                 return;
             }
 
+            // Each extra line: overlay label, OBS label, value, OBS unit.
+            var extras = new List<string[]>();
+            if (settings.ShowLow1) extras.Add(new[] { "1% low", "1% low", lowText, " FPS" });
+            if (settings.ShowCpu) extras.Add(new[] { "CPU", "CPU", cpuText, "" });
+            if (settings.ShowGpu) extras.Add(new[] { "GPU", "GPU", gpuText, "" });
+            if (settings.ShowGpuTemp) extras.Add(new[] { "TEMP", "GPU temp", tempText, "" });
+            if (settings.ShowGpuClock) extras.Add(new[] { "CLOCK", "GPU clock", clockText, "" });
+            if (settings.ShowVram) extras.Add(new[] { "VRAM", "VRAM", vramText, "" });
+            if (settings.ShowGpuPower) extras.Add(new[] { "POWER", "GPU power", powerText, "" });
+
             var lines = new List<string>();
-            bool showFps = settings.ShowFps || (!settings.ShowLow1 && !settings.ShowCpu && !settings.ShowGpu && !settings.ShowGraph);
+            bool showFps = settings.ShowFps || (extras.Count == 0 && !settings.ShowGraph);
             if (showFps) lines.Add(fpsText);
-            if (settings.ShowLow1) lines.Add("1% low " + lowText);
-            if (settings.ShowCpu) lines.Add("CPU " + cpuText);
-            if (settings.ShowGpu) lines.Add("GPU " + gpuText);
+            foreach (string[] x in extras) lines.Add(x[0] + " " + x[2]);
             if (source.IsRecording)
             {
                 if (lines.Count > 0) lines[0] += " REC";
@@ -1579,9 +1789,7 @@ namespace TinyFps
             {
                 var obs = new List<string>();
                 if (showFps) obs.Add(fpsText + " FPS");
-                if (settings.ShowLow1) obs.Add("1% low " + lowText + " FPS");
-                if (settings.ShowCpu) obs.Add("CPU " + cpuText);
-                if (settings.ShowGpu) obs.Add("GPU " + gpuText);
+                foreach (string[] x in extras) obs.Add(x[1] + " " + x[2] + x[3]);   // e.g. "1% low 48 FPS"
                 WriteObs(string.Join("\r\n", obs.ToArray()));
             }
 
@@ -1952,6 +2160,7 @@ namespace TinyFps
         readonly CheckBox chkHideInactive = new CheckBox(), chkBold = new CheckBox(), chkOutline = new CheckBox(), chkAutostart = new CheckBox();
         readonly CheckBox chkFps = new CheckBox(), chkCpu = new CheckBox(), chkGpu = new CheckBox();
         readonly CheckBox chkLow1 = new CheckBox(), chkGraph = new CheckBox(), chkObs = new CheckBox();
+        readonly CheckBox chkTemp = new CheckBox(), chkClock = new CheckBox(), chkVram = new CheckBox(), chkPower = new CheckBox();
         readonly ComboBox cmbPosition = new ComboBox(), cmbFont = new ComboBox(), cmbLayout = new ComboBox();
         readonly NumericUpDown numX = new NumericUpDown(), numY = new NumericUpDown(), numSize = new NumericUpDown();
         readonly NumericUpDown numOpacity = new NumericUpDown(), numRate = new NumericUpDown(), numWindow = new NumericUpDown();
@@ -2029,7 +2238,13 @@ namespace TinyFps
             foreach (CheckBox c in new[] { chkFps, chkLow1, chkGraph, chkCpu, chkGpu }) c.AutoSize = true;
             AddRow(grid, "Show", Flow(chkFps, chkLow1, chkGraph));
             AddRow(grid, "", Flow(chkCpu, chkGpu));
-            AddRow(grid, "", Hint("1% low: average FPS of the slowest 1% of frames in the last 10 seconds.\r\nGraph: the last 2.5 seconds of frame times. Spikes are stutters."));
+            chkTemp.Text = "GPU temperature";
+            chkClock.Text = "GPU clock";
+            chkVram.Text = "VRAM";
+            chkPower.Text = "GPU power";
+            foreach (CheckBox c in new[] { chkTemp, chkClock, chkVram, chkPower }) c.AutoSize = true;
+            AddRow(grid, "", Flow(chkTemp, chkClock, chkVram, chkPower));
+            AddRow(grid, "", Hint("1% low: average FPS of the slowest 1% of frames in the last 10 seconds.\r\nGraph: the last 2.5 seconds of frame times. Spikes are stutters.\r\nGPU temperature, clock and power need a driver that reports them (shows -- if not)."));
 
             // Layout: global, or per game
             cmbLayout.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -2193,6 +2408,10 @@ namespace TinyFps
             chkCpu.Checked = s.ShowCpu;
             chkGpu.Checked = s.ShowGpu;
             chkLow1.Checked = s.ShowLow1;
+            chkTemp.Checked = s.ShowGpuTemp;
+            chkClock.Checked = s.ShowGpuClock;
+            chkVram.Checked = s.ShowVram;
+            chkPower.Checked = s.ShowGpuPower;
             chkGraph.Checked = s.ShowGraph;
             chkObs.Checked = s.ObsOutput;
             globalLayout = s.GlobalLayout();
@@ -2229,6 +2448,7 @@ namespace TinyFps
             chkCpu.CheckedChanged += live;
             chkGpu.CheckedChanged += live;
             chkLow1.CheckedChanged += live;
+            foreach (CheckBox c in new[] { chkTemp, chkClock, chkVram, chkPower }) c.CheckedChanged += live;
             chkGraph.CheckedChanged += live;
             chkObs.CheckedChanged += live;
             numOpacity.ValueChanged += live;
@@ -2248,6 +2468,10 @@ namespace TinyFps
             s.ShowCpu = chkCpu.Checked;
             s.ShowGpu = chkGpu.Checked;
             s.ShowLow1 = chkLow1.Checked;
+            s.ShowGpuTemp = chkTemp.Checked;
+            s.ShowGpuClock = chkClock.Checked;
+            s.ShowVram = chkVram.Checked;
+            s.ShowGpuPower = chkPower.Checked;
             s.ShowGraph = chkGraph.Checked;
             s.ObsOutput = chkObs.Checked;
             s.Position = globalLayout.Position;
