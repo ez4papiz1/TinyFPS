@@ -2226,6 +2226,10 @@ namespace TinyFps
             btnPick.Click += delegate { PickGame(); };
             AddRow(grid, "Show counter for", Flow(rbApps, txtApps, btnPick));
             AddRow(grid, "", rbForeground);
+            // The two sit in different containers, and Windows only links radio buttons within one
+            // container, so make them exclusive by hand: ticking one unticks the other.
+            rbApps.CheckedChanged += delegate { if (rbApps.Checked) rbForeground.Checked = false; };
+            rbForeground.CheckedChanged += delegate { if (rbForeground.Checked) rbApps.Checked = false; };
             AddRow(grid, "", chkHideInactive);
             AddRow(grid, "", Hint("Comma-separated exe names, e.g. ck3.exe, witcher3.exe. Pick... lists apps drawing frames now."));
 
