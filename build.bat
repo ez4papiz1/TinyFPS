@@ -3,6 +3,7 @@ setlocal
 cd /d "%~dp0"
 
 rem Uses the C# compiler that ships with Windows (.NET Framework 4.x). Nothing to install.
+rem On GitHub Actions (CI is set) it skips the "press any key" pauses.
 set "CSC="
 for %%D in (FrameworkArm64 Framework64 Framework) do (
     if not defined CSC if exist "%WINDIR%\Microsoft.NET\%%D\v4.0.30319\csc.exe" set "CSC=%WINDIR%\Microsoft.NET\%%D\v4.0.30319\csc.exe"
@@ -10,7 +11,7 @@ for %%D in (FrameworkArm64 Framework64 Framework) do (
 if not defined CSC (
     echo Could not find csc.exe from the .NET Framework.
     echo Turn on .NET Framework 4.8 in "Windows Features", then run this again.
-    pause
+    if not defined CI pause
     exit /b 1
 )
 
@@ -26,11 +27,11 @@ if errorlevel 1 goto failed
 echo.
 echo Built TinyFPS.exe and TinyFPS-Setup.exe
 echo Run TinyFPS-Setup.exe to install.
-pause
+if not defined CI pause
 exit /b 0
 
 :failed
 echo.
 echo Build failed.
-pause
+if not defined CI pause
 exit /b 1

@@ -1,0 +1,2 @@
+# Batch files need Windows line endings to run correctly, whatever the cloning machine's Git settings.
+*.bat text eol=crlf

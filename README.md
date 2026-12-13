@@ -113,8 +113,16 @@ Double-click **build.bat**. It uses the C# compiler built into Windows (.NET Fra
 | `tools/MakeIcon.cs` | Generates `TinyFPS.ico`. To change the icon, edit it, then compile and run it with the output paths: `csc /reference:System.Drawing.dll tools\MakeIcon.cs` then `MakeIcon.exe TinyFPS.ico preview.png` |
 | `README.txt` | User guide installed next to TinyFPS.exe (tray menu > Help) |
 | `LICENSE.txt` | MIT license, also installed |
+| `.github/workflows/build.yml` | GitHub Actions: builds on every push and attaches the installer to each release |
 
-To release a new version, bump `Version` in `Setup.cs` and the `AssemblyVersion` / `AssemblyFileVersion` lines in both `.cs` files, update the version line in `README.txt`, run build.bat, and upload `TinyFPS-Setup.exe` to a new GitHub release.
+GitHub builds TinyFPS on every push to `master` and every pull request; the exes are downloadable from that run's page under **Actions**.
+
+### Releasing a new version
+
+1. Bump the version: `Version` in `Setup.cs`, the `AssemblyVersion` / `AssemblyFileVersion` lines in both `.cs` files, and the first line of `README.txt`.
+2. Commit and push to `master`.
+3. On GitHub, **Releases > Draft a new release**, create a tag matching the version (for 1.2.0, tag `v1.2.0`), write the notes and **Publish release**. Don't attach anything.
+4. GitHub Actions builds `TinyFPS-Setup.exe` from that tag and attaches it to the release within a couple of minutes. If the tag doesn't match the version in the code, the build fails and nothing is attached, so a mislabelled installer never goes out.
 
 ## License
 
