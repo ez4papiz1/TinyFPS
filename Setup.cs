@@ -290,6 +290,9 @@ namespace TinyFpsSetup
 
         static void Install(string folder, bool desktopShortcut)
         {
+            // Remember whether this folder is Setup's own, so the uninstaller knows it may remove all of
+            // it. Reinstalling over an earlier install keeps the earlier answer.
+            bool createdFolder = !Directory.Exists(folder) || Uninstaller.SetupCreated(folder);
             Directory.CreateDirectory(folder);
             string app = Path.Combine(folder, Program.AppExe);
             string uninstaller = Path.Combine(folder, Program.UninstallExe);
@@ -322,6 +325,7 @@ namespace TinyFpsSetup
                 k.SetValue("DisplayVersion", Program.Version);
                 k.SetValue("DisplayIcon", app + ",0");
                 k.SetValue("InstallLocation", folder);
+                k.SetValue("CreatedFolder", createdFolder ? 1 : 0, RegistryValueKind.DWord);
                 k.SetValue("UninstallString", "\"" + uninstaller + "\"");
                 k.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"));
                 k.SetValue("NoModify", 1, RegistryValueKind.DWord);
@@ -396,6 +400,7 @@ namespace TinyFpsSetup
                 File.Copy(self, temp, true);
                 var psi = new ProcessStartInfo(temp, "/uninstall-from-temp \"" + folder + "\"");
                 psi.UseShellExecute = false;
+                psi.WorkingDirectory = Path.GetTempPath();   // not the install folder, or it can't be deleted
                 Process.Start(psi).Dispose();
             }
             catch (Exception ex)
@@ -404,12 +409,35 @@ namespace TinyFpsSetup
             }
         }
 
-        // Step 2, from the temp copy. Removes only what setup created, never anything else in the folder.
+        // Whether Setup made this install folder itself. Installs from before this was recorded count
+        // the folder as Setup's own when it's named TinyFPS, which is what Setup always names it.
+        public static bool SetupCreated(string folder)
+        {
+            try
+            {
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(Program.UninstallKey))
+                {
+                    if (k == null) return false;
+                    string loc = k.GetValue("InstallLocation") as string;
+                    if (!string.Equals((loc ?? "").TrimEnd('\\'), folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return false;
+                    object created = k.GetValue("CreatedFolder");
+                    if (created is int) return (int)created == 1;
+                }
+            }
+            catch { }
+            return string.Equals(Path.GetFileName(folder.TrimEnd('\\')), Program.AppName, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Step 2, from the temp copy. Removes the whole install folder when Setup created it; in a folder
+        // you chose that already existed, it removes only Setup's files and leaves everything else.
         public static void Run(string folder, string self)
         {
             string error = null;
+            bool folderLeft = false;
             try
             {
+                Directory.SetCurrentDirectory(Path.GetTempPath());   // a folder we're "in" can't be deleted
+                bool ownFolder = SetupCreated(folder);
                 Program.CloseRunningApp();
                 Program.RunHidden("schtasks.exe", "/Delete /TN TinyFPS /F");   // "Start with Windows" task
 
@@ -418,15 +446,21 @@ namespace TinyFpsSetup
 
                 foreach (string name in new[] { Program.AppExe, Program.UninstallExe }.Concat(Program.DocFiles))
                     DeleteWithRetry(Path.Combine(folder, name));
-                try { if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder); }
-                catch { }
+                try
+                {
+                    if (ownFolder) DeleteFolderWithRetry(folder, true);
+                    else if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) DeleteFolderWithRetry(folder, false);
+                }
+                catch { folderLeft = true; }   // something has a file in it open: still finish the uninstall
 
                 Registry.LocalMachine.DeleteSubKeyTree(Program.UninstallKey, false);
             }
             catch (Exception ex) { error = ex.Message; }
 
             if (error == null)
-                MessageBox.Show("TinyFPS was removed from your computer.\r\n\r\nYour settings were kept in %APPDATA%\\TinyFPS, in case you reinstall.",
+                MessageBox.Show("TinyFPS was removed from your computer." +
+                    (folderLeft ? "\r\n\r\nThe folder " + folder + " couldn't be removed because something is using it. You can delete it yourself." : "") +
+                    "\r\n\r\nYour settings were kept in %APPDATA%\\TinyFPS, in case you reinstall.",
                     "TinyFPS Uninstall", MessageBoxButtons.OK, MessageBoxIcon.Information);
             else
                 MessageBox.Show("TinyFPS could not be removed completely: " + error, "TinyFPS Uninstall",
@@ -437,6 +471,16 @@ namespace TinyFpsSetup
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             try { Process.Start(psi).Dispose(); } catch { }
+        }
+
+        // An Explorer window showing the folder can hold it for a moment.
+        static void DeleteFolderWithRetry(string folder, bool withContents)
+        {
+            for (int i = 0; Directory.Exists(folder); i++)
+            {
+                try { Directory.Delete(folder, withContents); }
+                catch (Exception) { if (i >= 20) throw; Thread.Sleep(250); }
+            }
         }
 
         // The uninstaller we were started from may take a moment to exit and release Uninstall.exe.
