@@ -1,0 +1,6 @@
+# Built by build.bat. Publish TinyFPS-Setup.exe on the GitHub Releases page instead of committing it.
+*.exe
+
+# macOS Finder files
+.DS_Store
+._*
