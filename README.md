@@ -117,15 +117,6 @@ Double-click **build.bat**. It uses the C# compiler built into Windows (.NET Fra
 
 GitHub builds TinyFPS on every push to `master` and every pull request; the exes are downloadable from that run's page under **Actions**.
 
-### Releasing a new version
-
-1. Bump the version: `Version` in `Setup.cs`, the `AssemblyVersion` / `AssemblyFileVersion` lines in both `.cs` files, and the first line of `README.txt`.
-2. Commit and push to `master`.
-3. On GitHub, **Releases > Draft a new release**, create a tag matching the version (for 1.2.0, tag `v1.2.0`), write the notes and **Publish release**. Don't attach anything.
-4. GitHub Actions builds `TinyFPS-Setup.exe` from that tag and attaches it to the release within a couple of minutes. If the tag doesn't match the version in the code, the build fails and nothing is attached, so a mislabelled installer never goes out.
-
-To rebuild the installer on an existing release, point its tag at a newer commit (`git tag -f v1.1.0` then `git push -f origin v1.1.0`). GitHub Actions builds from the moved tag and replaces the release's installer.
-
 ## License
 
 GNU General Public License v3.0 or later. See [LICENSE.txt](LICENSE.txt).
