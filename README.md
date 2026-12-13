@@ -112,7 +112,7 @@ Double-click **build.bat**. It uses the C# compiler built into Windows (.NET Fra
 | `TinyFPS.ico` | App icon, used by the exes, tray, shortcuts and Installed apps |
 | `tools/MakeIcon.cs` | Generates `TinyFPS.ico`. To change the icon, edit it, then compile and run it with the output paths: `csc /reference:System.Drawing.dll tools\MakeIcon.cs` then `MakeIcon.exe TinyFPS.ico preview.png` |
 | `README.txt` | User guide installed next to TinyFPS.exe (tray menu > Help) |
-| `LICENSE.txt` | MIT license, also installed |
+| `LICENSE.txt` | GPL-3.0 license, also installed |
 | `.github/workflows/build.yml` | GitHub Actions: builds on every push and attaches the installer to each release |
 
 GitHub builds TinyFPS on every push to `master` and every pull request; the exes are downloadable from that run's page under **Actions**.
@@ -124,6 +124,10 @@ GitHub builds TinyFPS on every push to `master` and every pull request; the exes
 3. On GitHub, **Releases > Draft a new release**, create a tag matching the version (for 1.2.0, tag `v1.2.0`), write the notes and **Publish release**. Don't attach anything.
 4. GitHub Actions builds `TinyFPS-Setup.exe` from that tag and attaches it to the release within a couple of minutes. If the tag doesn't match the version in the code, the build fails and nothing is attached, so a mislabelled installer never goes out.
 
+To rebuild the installer on an existing release, point its tag at a newer commit (`git tag -f v1.1.0` then `git push -f origin v1.1.0`). GitHub Actions builds from the moved tag and replaces the release's installer.
+
 ## License
 
-MIT. See [LICENSE.txt](LICENSE.txt).
+GNU General Public License v3.0 or later. See [LICENSE.txt](LICENSE.txt).
+
+You're free to use, study, change and share TinyFPS. If you share it or a modified version, you must make the source code available under the same license.

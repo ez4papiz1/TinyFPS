@@ -1,5 +1,10 @@
 // Generates TinyFPS.ico: a dark rounded tile with the name. Large sizes show "tiny" over "FPS";
 // small sizes (where "tiny" would be unreadable) show just "FPS".
+//
+// Copyright (C) 2026 ez4papiz1. Licensed under the GNU General Public License v3.0
+// or (at your option) any later version. See LICENSE.txt.
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 using System;
 using System.Collections.Generic;
 using System.Drawing;

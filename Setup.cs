@@ -3,6 +3,10 @@
 // Run as TinyFPS-Setup.exe it shows a small install wizard. It copies itself into the install folder
 // as Uninstall.exe, and run under that name it removes everything again. TinyFPS.exe and the icon are
 // embedded by build.bat. Same C# 5 / .NET Framework 4.x compiler as TinyFPS itself.
+//
+// Copyright (C) 2026 ez4papiz1. Licensed under the GNU General Public License v3.0
+// or (at your option) any later version. See LICENSE.txt.
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
 using System.Diagnostics;

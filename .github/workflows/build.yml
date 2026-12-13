@@ -3,12 +3,15 @@
 #    artifact on the run's page (Actions tab), so you can check a change builds.
 #  - Publishing a release: builds from that release's tag, checks the version in the code matches
 #    the tag (v1.2.0 -> 1.2.0.0), and attaches TinyFPS-Setup.exe to the release.
+#  - Pushing a v* tag (including moving one with a force push): same, replacing the installer on
+#    that tag's release if the release exists, so a release can be refreshed without recreating it.
 
 name: Build
 
 on:
   push:
     branches: [master]
+    tags: ['v*']
   pull_request:
   release:
     types: [published]
@@ -47,10 +50,10 @@ jobs:
             TinyFPS.exe
 
       - name: Check the release tag matches the version in the code
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || github.ref_type == 'tag'
         shell: pwsh
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.event.release.tag_name || github.ref_name }}
         run: |
           $v = (Get-Item TinyFPS-Setup.exe).VersionInfo.FileVersion
           $want = $env:TAG.TrimStart('v')
@@ -59,9 +62,14 @@ jobs:
           }
 
       - name: Attach TinyFPS-Setup.exe to the release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || github.ref_type == 'tag'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload $env:TAG TinyFPS-Setup.exe --clobber --repo $env:GITHUB_REPOSITORY
+          TAG: ${{ github.event.release.tag_name || github.ref_name }}
+        run: |
+          # A tag pushed before its release is published has nothing to attach to yet; the
+          # "release published" run attaches the installer then.
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) { "No release for $env:TAG yet, nothing to attach."; exit 0 }
+          gh release upload $env:TAG TinyFPS-Setup.exe --clobber --repo $env:GITHUB_REPOSITORY

@@ -6,6 +6,10 @@
 //
 // Written for the C# 5 compiler that ships with .NET Framework 4.x (csc.exe),
 // so it builds on any Windows machine without installing an SDK. See build.bat.
+//
+// Copyright (C) 2026 ez4papiz1. Licensed under the GNU General Public License v3.0
+// or (at your option) any later version. See LICENSE.txt.
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 using System;
 using System.Collections.Generic;

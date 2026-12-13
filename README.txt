@@ -90,4 +90,6 @@ this folder. Your settings and benchmarks are kept.
 
 LICENSE
 -------
-MIT. See LICENSE.txt.
+TinyFPS is free software under the GNU General Public License v3.0 or later
+(see LICENSE.txt). It comes with no warranty. The source code is at
+https://github.com/ez4papiz1/TinyFPS
