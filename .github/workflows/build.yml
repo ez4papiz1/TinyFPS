@@ -3,8 +3,10 @@
 #    artifact on the run's page (Actions tab), so you can check a change builds.
 #  - Publishing a release: builds from that release's tag, checks the version in the code matches
 #    the tag (v1.2.0 -> 1.2.0.0), and attaches TinyFPS-Setup.exe to the release.
-#  - Pushing a v* tag (including moving one with a force push): same, replacing the installer on
-#    that tag's release if the release exists, so a release can be refreshed without recreating it.
+#  - Moving an existing v* tag (force push): same, replacing the installer on that tag's release,
+#    so a release can be refreshed without recreating it.
+#  - A brand-new v* tag is skipped: publishing a release creates its tag, and the release run
+#    above already builds and attaches. Building twice at once made the uploads collide.
 
 name: Build
 
@@ -22,6 +24,8 @@ permissions:
 
 jobs:
   build:
+    # Skip brand-new tags (see above); moved tags still run.
+    if: github.event_name != 'push' || github.ref_type != 'tag' || !github.event.created
     runs-on: windows-latest
     permissions:
       contents: write   # to attach the installer to a release
@@ -68,8 +72,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || github.ref_name }}
         run: |
-          # A tag pushed before its release is published has nothing to attach to yet; the
-          # "release published" run attaches the installer then.
+          # A moved tag whose release doesn't exist (yet) has nothing to attach to.
           gh release view $env:TAG --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -ne 0) { "No release for $env:TAG yet, nothing to attach."; exit 0 }
           gh release upload $env:TAG TinyFPS-Setup.exe --clobber --repo $env:GITHUB_REPOSITORY
