@@ -35,19 +35,65 @@ namespace TinyFpsSetup
         public static readonly string[] DocFiles = { "README.txt", "LICENSE.txt" };
         public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\TinyFPS";
 
+        // Command line, for scripts, package managers and the end-to-end tests:
+        //   TinyFPS-Setup.exe /silent [/dir=<folder>] [/nodesktop]   install with no window; exit code 0 = ok
+        //   Uninstall.exe /quiet                                    uninstall with no questions or messages
+        // Silent failures are written to %TEMP%\TinyFPS-Setup.log or TinyFPS-Uninstall.log.
         [STAThread]
-        static void Main(string[] args)
+        static int Main(string[] args)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             string self = Application.ExecutablePath;
+            bool quiet = HasArg(args, "/quiet") || HasArg(args, "/silent");
 
             if (args.Length >= 2 && args[0] == "/uninstall-from-temp")
-                Uninstaller.Run(args[1], self);
+                Uninstaller.Run(args[1], self, quiet);
             else if (Path.GetFileName(self).StartsWith("Uninstall", StringComparison.OrdinalIgnoreCase))
-                Uninstaller.Start(Path.GetDirectoryName(self), self);
+                Uninstaller.Start(Path.GetDirectoryName(self), self, quiet);
+            else if (quiet)
+                return SilentInstall(args);
             else
                 Application.Run(new SetupForm());
+            return 0;
+        }
+
+        static int SilentInstall(string[] args)
+        {
+            try
+            {
+                string dir = ArgValue(args, "/dir=") ?? SetupForm.DefaultFolder();
+                string folder = Path.GetFullPath(dir.Trim().Trim('"')).TrimEnd('\\');
+                if (folder.Length <= 3) throw new ArgumentException("Install folder must not be a drive's root: " + folder);
+                if (AppIsRunning()) CloseRunningApp();
+                SetupForm.Install(folder, !HasArg(args, "/nodesktop"));
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Log("TinyFPS-Setup.log", "Install failed: " + ex.Message);
+                return 1;
+            }
+        }
+
+        public static bool HasArg(string[] args, string name)
+        {
+            foreach (string a in args) if (string.Equals(a, name, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        static string ArgValue(string[] args, string prefix)
+        {
+            foreach (string a in args)
+                if (a.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return a.Substring(prefix.Length);
+            return null;
+        }
+
+        // Where silent installs and uninstalls report what went wrong.
+        public static void Log(string file, string message)
+        {
+            try { File.AppendAllText(Path.Combine(Path.GetTempPath(), file), DateTime.Now.ToString("s") + "  " + message + Environment.NewLine); }
+            catch { }
         }
 
         public static Icon LoadIcon(int size)
@@ -188,7 +234,7 @@ namespace TinyFpsSetup
             ShowFolderPage();
         }
 
-        static string DefaultFolder()
+        internal static string DefaultFolder()
         {
             // Reinstall / update: keep the folder it's already in.
             try
@@ -288,7 +334,7 @@ namespace TinyFpsSetup
             }
         }
 
-        static void Install(string folder, bool desktopShortcut)
+        internal static void Install(string folder, bool desktopShortcut)
         {
             // Remember whether this folder is Setup's own, so the uninstaller knows it may remove all of
             // it. Reinstalling over an earlier install keeps the earlier answer.
@@ -327,6 +373,7 @@ namespace TinyFpsSetup
                 k.SetValue("InstallLocation", folder);
                 k.SetValue("CreatedFolder", createdFolder ? 1 : 0, RegistryValueKind.DWord);
                 k.SetValue("UninstallString", "\"" + uninstaller + "\"");
+                k.SetValue("QuietUninstallString", "\"" + uninstaller + "\" /quiet");
                 k.SetValue("InstallDate", DateTime.Now.ToString("yyyyMMdd"));
                 k.SetValue("NoModify", 1, RegistryValueKind.DWord);
                 k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
@@ -390,22 +437,23 @@ namespace TinyFpsSetup
     {
         // Step 1, from the install folder: confirm, then hand over to a temp copy, because a running exe
         // can't delete itself or the folder it's in.
-        public static void Start(string folder, string self)
+        public static void Start(string folder, string self, bool quiet)
         {
-            if (MessageBox.Show("Do you want to completely remove TinyFPS from your computer?", "TinyFPS Uninstall",
+            if (!quiet && MessageBox.Show("Do you want to completely remove TinyFPS from your computer?", "TinyFPS Uninstall",
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             string temp = Path.Combine(Path.GetTempPath(), "TinyFPS-uninstall-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".exe");
             try
             {
                 File.Copy(self, temp, true);
-                var psi = new ProcessStartInfo(temp, "/uninstall-from-temp \"" + folder + "\"");
+                var psi = new ProcessStartInfo(temp, "/uninstall-from-temp \"" + folder + "\"" + (quiet ? " /quiet" : ""));
                 psi.UseShellExecute = false;
                 psi.WorkingDirectory = Path.GetTempPath();   // not the install folder, or it can't be deleted
                 Process.Start(psi).Dispose();
             }
             catch (Exception ex)
             {
-                MessageBox.Show("TinyFPS could not be removed: " + ex.Message, "TinyFPS Uninstall", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (quiet) Program.Log("TinyFPS-Uninstall.log", "Uninstall failed: " + ex.Message);
+                else MessageBox.Show("TinyFPS could not be removed: " + ex.Message, "TinyFPS Uninstall", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -449,7 +497,7 @@ namespace TinyFpsSetup
 
         // Step 2, from the temp copy. Removes the whole install folder when Setup created it; in a folder
         // you chose that already existed, it removes only Setup's files and leaves everything else.
-        public static void Run(string folder, string self)
+        public static void Run(string folder, string self, bool quiet)
         {
             string error = null;
             bool folderLeft = false;
@@ -477,7 +525,12 @@ namespace TinyFpsSetup
             }
             catch (Exception ex) { error = ex.Message; }
 
-            if (error == null)
+            if (quiet)
+            {
+                if (error != null) Program.Log("TinyFPS-Uninstall.log", "Uninstall incomplete: " + error);
+                else if (folderLeft) Program.Log("TinyFPS-Uninstall.log", "Removed, but the folder " + folder + " is in use and was left behind.");
+            }
+            else if (error == null)
                 MessageBox.Show("TinyFPS was removed from your computer." +
                     (folderLeft ? "\r\n\r\nThe folder " + folder + " couldn't be removed because something is using it. You can delete it yourself." : "") +
                     "\r\n\r\nYour settings were kept in %APPDATA%\\TinyFPS, in case you reinstall.",
