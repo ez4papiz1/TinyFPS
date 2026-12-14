@@ -30,7 +30,7 @@ jobs:
     permissions:
       contents: write   # to attach the installer to a release
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build TinyFPS.exe and TinyFPS-Setup.exe
         shell: cmd
@@ -52,7 +52,7 @@ jobs:
           "### TinyFPS-Setup.exe`n`nVersion ``$v```n`nSHA-256 ``$hash``" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Keep the build on the run's page
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: TinyFPS-${{ github.sha }}
           path: |
