@@ -448,6 +448,7 @@ namespace TinyFpsSetup
                     DeleteWithRetry(Path.Combine(folder, name));
                 try
                 {
+                    LeaveFolderInExplorer(folder);
                     if (ownFolder) DeleteFolderWithRetry(folder, true);
                     else if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) DeleteFolderWithRetry(folder, false);
                 }
@@ -471,6 +472,54 @@ namespace TinyFpsSetup
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             try { Process.Start(psi).Dispose(); } catch { }
+        }
+
+        // A File Explorer window showing the install folder (say, the one Uninstall.exe was started from)
+        // keeps it on screen after it's deleted, so it looks like it wasn't. Send such windows to the
+        // parent folder first, through the shell's own list of open windows. Best effort only.
+        static void LeaveFolderInExplorer(string folder)
+        {
+            string target = Path.GetFullPath(folder).TrimEnd('\\');
+            string parent = Path.GetDirectoryName(target);
+            if (string.IsNullOrEmpty(parent)) return;
+            object shell = null, windows = null;
+            bool moved = false;
+            try
+            {
+                shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
+                windows = Com(shell, "Windows", BindingFlags.InvokeMethod);
+                int count = (int)Com(windows, "Count", BindingFlags.GetProperty);
+                for (int i = 0; i < count; i++)
+                {
+                    object w = null;
+                    try
+                    {
+                        w = Com(windows, "Item", BindingFlags.InvokeMethod, i);
+                        if (w == null) continue;
+                        string url = Com(w, "LocationURL", BindingFlags.GetProperty) as string;
+                        if (string.IsNullOrEmpty(url) || !url.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) continue;
+                        string shown = new Uri(url).LocalPath.TrimEnd('\\');
+                        if (!string.Equals(shown, target, StringComparison.OrdinalIgnoreCase) &&
+                            !shown.StartsWith(target + "\\", StringComparison.OrdinalIgnoreCase)) continue;
+                        Com(w, "Navigate2", BindingFlags.InvokeMethod, parent);
+                        moved = true;
+                    }
+                    catch { }
+                    finally { if (w != null && Marshal.IsComObject(w)) Marshal.ReleaseComObject(w); }
+                }
+            }
+            catch { }
+            finally
+            {
+                if (windows != null && Marshal.IsComObject(windows)) Marshal.ReleaseComObject(windows);
+                if (shell != null && Marshal.IsComObject(shell)) Marshal.ReleaseComObject(shell);
+            }
+            if (moved) Thread.Sleep(500);   // let Explorer let go of the folder
+        }
+
+        static object Com(object target, string name, BindingFlags kind, params object[] args)
+        {
+            return target.GetType().InvokeMember(name, kind, null, target, args);
         }
 
         // An Explorer window showing the folder can hold it for a moment.
