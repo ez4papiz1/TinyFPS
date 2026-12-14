@@ -1,6 +1,6 @@
-# Builds TinyFPS on GitHub's own Windows machine with build.bat.
-#  - Every push to master and every pull request: builds, and keeps the exes as a downloadable
-#    artifact on the run's page (Actions tab), so you can check a change builds.
+# Builds TinyFPS on GitHub's own Windows machine with build.bat, then runs the unit tests with test.bat.
+#  - Every push to master and every pull request: builds, tests, and keeps the exes as a downloadable
+#    artifact on the run's page (Actions tab), so you can check a change builds and passes.
 #  - Publishing a release: builds from that release's tag, checks the version in the code matches
 #    the tag (v1.2.0 -> 1.2.0.0), and attaches TinyFPS-Setup.exe to the release.
 #  - Moving an existing v* tag (force push): same, replacing the installer on that tag's release,
@@ -35,6 +35,12 @@ jobs:
       - name: Build TinyFPS.exe and TinyFPS-Setup.exe
         shell: cmd
         run: build.bat
+
+      # Unit tests (tests\*.cs, built by test.bat). A failure stops the job here, so a release
+      # with failing tests never gets an installer attached.
+      - name: Run unit tests
+        shell: cmd
+        run: test.bat
 
       - name: Show version and checksum
         shell: pwsh

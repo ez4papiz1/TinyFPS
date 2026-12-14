@@ -4,3 +4,6 @@
 # macOS Finder files
 .DS_Store
 ._*
+
+# Test builds (test.bat)
+tests/bin/

@@ -247,13 +247,15 @@ namespace TinyFps
             return list;
         }
 
-        public static Settings Load()
+        public static Settings Load() { return Load(FilePath); }
+
+        public static Settings Load(string path)
         {
             var s = new Settings();
             try
             {
-                if (!File.Exists(FilePath)) return s;
-                foreach (string line in File.ReadAllLines(FilePath))
+                if (!File.Exists(path)) return s;
+                foreach (string line in File.ReadAllLines(path))
                 {
                     int eq = line.IndexOf('=');
                     if (eq <= 0) continue;
@@ -312,9 +314,11 @@ namespace TinyFps
             AveragingMs = Math.Max(0, Math.Min(2000, AveragingMs));
         }
 
-        public void Save()
+        public void Save() { Save(FilePath); }
+
+        public void Save(string path)
         {
-            Directory.CreateDirectory(Folder);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
             var sb = new StringBuilder();
             sb.AppendLine("Position=" + Position);
             sb.AppendLine("OffsetX=" + OffsetX.ToString(CultureInfo.InvariantCulture));
@@ -345,7 +349,7 @@ namespace TinyFps
                 sb.AppendLine("Layout." + kv.Key + "=" + kv.Value);
             sb.AppendLine("BorderlessApps=" + BorderlessApps);
             sb.AppendLine("BorderlessFill=" + BorderlessFill);
-            File.WriteAllText(FilePath, sb.ToString());
+            File.WriteAllText(path, sb.ToString());
         }
 
         static int ParseInt(string v, int d)
@@ -1133,6 +1137,14 @@ namespace TinyFps
             if (used > 0) Interlocked.Exchange(ref VramBytes, used);   // 0 = counters not filled in yet
         }
 
+        // "--" when unknown, "184 MB" below 1 GB, "6.2 GB" above.
+        public static string FormatBytes(long bytes)
+        {
+            if (bytes < 0) return "--";
+            if (bytes < 1L << 30) return (bytes >> 20) + " MB";
+            return (bytes / (double)(1L << 30)).ToString("0.0", CultureInfo.InvariantCulture) + " GB";
+        }
+
         static long MaxOf(InstanceDataCollectionCollection all, string counter)
         {
             long max = 0;
@@ -1735,8 +1747,7 @@ namespace TinyFps
                 tempText = g.TempC >= 0 ? g.TempC + "°C" : "--";
                 clockText = g.ClockMhz >= 0 ? g.ClockMhz + " MHz" : "--";
                 long vram = Interlocked.Read(ref g.VramBytes);
-                vramText = vram < 0 ? "--" : vram < 1L << 30 ? (vram >> 20) + " MB"
-                    : (vram / (double)(1L << 30)).ToString("0.0", CultureInfo.InvariantCulture) + " GB";
+                vramText = GpuSensors.FormatBytes(vram);
                 powerText = g.Power.Length > 0 ? g.Power : "--";
                 if (settings.ShowGraph) graph = source.RecentFrameTimes(pid, GraphSpanMs);
                 area = TargetArea(pid);
@@ -1824,6 +1835,7 @@ namespace TinyFps
         }
 
         string lastObs;
+        string obsFile = Settings.ObsFile;   // a field so tests can point it elsewhere
 
         // Keeps Documents\TinyFPS\OBS stats.txt in step with the counter, for an OBS "Text (GDI+)" source
         // set to "Read from file". Written only when the text changes, swapped in whole so OBS never
@@ -1836,7 +1848,7 @@ namespace TinyFps
                 text = "";
             }
             if (text == lastObs) return;
-            string file = Settings.ObsFile, tmp = file + ".tmp";
+            string file = obsFile, tmp = file + ".tmp";
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(file));

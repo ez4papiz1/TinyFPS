@@ -129,9 +129,17 @@ Double-click **build.bat**. It uses the C# compiler built into Windows (.NET Fra
 | `tools/MakeIcon.cs` | Generates `TinyFPS.ico`. To change the icon, edit it, then compile and run it with the output paths: `csc /reference:System.Drawing.dll tools\MakeIcon.cs` then `MakeIcon.exe TinyFPS.ico preview.png` |
 | `README.txt` | User guide installed next to TinyFPS.exe (tray menu > Help) |
 | `LICENSE.txt` | GPL-3.0 license, also installed |
-| `.github/workflows/build.yml` | GitHub Actions: builds on every push and attaches the installer to each release |
+| `test.bat`, `tests/` | Unit tests and the small test runner they use (see below) |
+| `.github/workflows/build.yml` | GitHub Actions: builds and tests on every push, and attaches the installer to each release |
 
-GitHub builds TinyFPS on every push to `master` and every pull request; the exes are downloadable from that run's page under **Actions**.
+## Tests
+
+Double-click **test.bat** to build and run the unit tests. Like the app, they need nothing installed: `tests/TestKit.cs` is a tiny test runner built with the same compiler. Run `test.bat Overlay` to run only tests whose name contains "Overlay".
+
+- `tests/AppTests.cs` covers settings, per-game layouts, FPS and 1% low maths, swap-chain picking, benchmarks, the overlay's rendering, the OBS file and the settings window.
+- `tests/SetupTests.cs` covers when the uninstaller may remove the install folder, and that the installer carries its files.
+
+GitHub Actions builds and tests TinyFPS on every push to `master` and every pull request; the run's page under **Actions** shows the results and has the exes to download. When a release is published, the tests run before the installer is attached, so a release with failing tests gets no installer.
 
 ## License
 

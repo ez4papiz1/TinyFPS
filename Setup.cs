@@ -413,19 +413,38 @@ namespace TinyFpsSetup
         // the folder as Setup's own when it's named TinyFPS, which is what Setup always names it.
         public static bool SetupCreated(string folder)
         {
+            bool registered = false;
+            string loc = null;
+            object created = null;
             try
             {
                 using (RegistryKey k = Registry.LocalMachine.OpenSubKey(Program.UninstallKey))
                 {
-                    if (k == null) return false;
-                    string loc = k.GetValue("InstallLocation") as string;
-                    if (!string.Equals((loc ?? "").TrimEnd('\\'), folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return false;
-                    object created = k.GetValue("CreatedFolder");
-                    if (created is int) return (int)created == 1;
+                    if (k != null)
+                    {
+                        registered = true;
+                        loc = k.GetValue("InstallLocation") as string;
+                        created = k.GetValue("CreatedFolder");
+                    }
                 }
             }
             catch { }
-            return string.Equals(Path.GetFileName(folder.TrimEnd('\\')), Program.AppName, StringComparison.OrdinalIgnoreCase);
+            return SetupCreated(folder, registered, loc, created);
+        }
+
+        // The decision itself, kept apart from the registry so it can be tested:
+        //  - registered for this folder with a CreatedFolder value: that value
+        //  - registered for a different folder: no (this folder isn't TinyFPS's install)
+        //  - not registered, or no CreatedFolder value (older installs): yes if it's named TinyFPS
+        public static bool SetupCreated(string folder, bool registered, string installLocation, object createdFolder)
+        {
+            string f = folder.TrimEnd('\\');
+            if (registered)
+            {
+                if (!string.Equals((installLocation ?? "").TrimEnd('\\'), f, StringComparison.OrdinalIgnoreCase)) return false;
+                if (createdFolder is int) return (int)createdFolder == 1;
+            }
+            return string.Equals(Path.GetFileName(f), Program.AppName, StringComparison.OrdinalIgnoreCase);
         }
 
         // Step 2, from the temp copy. Removes the whole install folder when Setup created it; in a folder
