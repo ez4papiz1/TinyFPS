@@ -5,6 +5,8 @@ cd /d "%~dp0"
 rem Builds and runs the unit tests with the C# compiler that ships with Windows. Nothing to install.
 rem   test.bat            runs every test
 rem   test.bat Overlay    runs only tests whose Class.Method name contains "Overlay"
+rem SystemTests (real install/uninstall, real DirectX frames) need admin rights: run test.bat as
+rem administrator to include them, after build.bat. Otherwise they report SKIP.
 rem On GitHub Actions (CI is set) it skips the "press any key" pause.
 set "CSC="
 for %%D in (FrameworkArm64 Framework64 Framework) do (
@@ -31,6 +33,9 @@ if errorlevel 1 goto buildfailed
 "%CSC%" /nologo /target:exe /platform:anycpu /out:%OUT%\SetupTests.exe /main:TestKit.Runner /resource:%OUT%\TinyFPS.exe,TinyFPS.exe /resource:TinyFPS.ico,TinyFPS.ico /resource:README.txt,README.txt /resource:LICENSE.txt,LICENSE.txt %REFS% Setup.cs tests\TestKit.cs tests\SetupTests.cs
 if errorlevel 1 goto buildfailed
 
+"%CSC%" /nologo /target:exe /platform:anycpu /out:%OUT%\SystemTests.exe /main:TestKit.Runner %REFS% TinyFPS.cs tests\TestKit.cs tests\SystemTests.cs
+if errorlevel 1 goto buildfailed
+
 echo.
 echo Running AppTests
 %OUT%\AppTests.exe %1
@@ -38,6 +43,10 @@ if errorlevel 1 set FAILED=1
 echo.
 echo Running SetupTests
 %OUT%\SetupTests.exe %1
+if errorlevel 1 set FAILED=1
+echo.
+echo Running SystemTests
+%OUT%\SystemTests.exe %1
 if errorlevel 1 set FAILED=1
 
 echo.

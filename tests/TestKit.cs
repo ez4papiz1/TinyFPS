@@ -24,8 +24,16 @@ namespace TestKit
         public AssertException(string message) : base(message) { }
     }
 
+    // Thrown by Assert.Skip: the test can't run here (for example it needs admin rights).
+    public class SkipException : Exception
+    {
+        public SkipException(string reason) : base(reason) { }
+    }
+
     public static class Assert
     {
+        public static void Skip(string reason) { throw new SkipException(reason); }
+
         public static void True(bool condition, string what)
         {
             if (!condition) throw new AssertException(what);
@@ -66,6 +74,7 @@ namespace TestKit
             bool onActions = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true";
             string suite = Path.GetFileNameWithoutExtension(Assembly.GetExecutingAssembly().Location);
             var failures = new List<string>();
+            int skipped = 0;
             var total = Stopwatch.StartNew();
             foreach (MethodInfo test in tests)
             {
@@ -79,6 +88,12 @@ namespace TestKit
                 catch (TargetInvocationException tie)
                 {
                     Exception ex = tie.InnerException ?? tie;
+                    if (ex is SkipException)
+                    {
+                        skipped++;
+                        Console.WriteLine("  SKIP  {0}: {1}", name, ex.Message);
+                        continue;
+                    }
                     string message = ex is AssertException ? ex.Message : ex.GetType().Name + ": " + ex.Message;
                     failures.Add(name + ": " + message);
                     Console.WriteLine("  FAIL  {0}: {1}", name, message);
@@ -88,13 +103,14 @@ namespace TestKit
             }
 
             Console.WriteLine();
-            Console.WriteLine("{0}: {1} passed, {2} failed ({3} ms)", suite, tests.Count - failures.Count, failures.Count, total.ElapsedMilliseconds);
+            int passed = tests.Count - failures.Count - skipped;
+            Console.WriteLine("{0}: {1} passed, {2} failed, {3} skipped ({4} ms)", suite, passed, failures.Count, skipped, total.ElapsedMilliseconds);
 
             string summary = Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY");
             if (onActions && !string.IsNullOrEmpty(summary))
             {
                 var sb = new StringBuilder();
-                sb.AppendLine("### " + suite + ": " + (failures.Count == 0 ? "✅" : "❌") + " " + (tests.Count - failures.Count) + " passed, " + failures.Count + " failed");
+                sb.AppendLine("### " + suite + ": " + (failures.Count == 0 ? "✅" : "❌") + " " + passed + " passed, " + failures.Count + " failed, " + skipped + " skipped");
                 foreach (string f in failures) sb.AppendLine("- " + f);
                 File.AppendAllText(summary, sb.ToString());
             }

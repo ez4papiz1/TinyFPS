@@ -33,6 +33,19 @@ To update, run a newer TinyFPS-Setup.exe. It installs into the same folder and k
 
 Use **Settings > Apps > Installed apps > TinyFPS > Uninstall**, or run `Uninstall.exe` in the install folder. It closes TinyFPS and removes the program, its shortcuts, its Installed apps entry and the "Start with Windows" task. Your settings (`%APPDATA%\TinyFPS`) and benchmarks (`Documents\TinyFPS\Benchmarks`) are kept.
 
+### Silent install and uninstall
+
+For scripts and package managers:
+
+| Command | Does |
+|---|---|
+| `TinyFPS-Setup.exe /silent` | Installs with no windows, into the default folder |
+| `TinyFPS-Setup.exe /silent /dir="D:\Tools\TinyFPS"` | Same, into that folder |
+| `TinyFPS-Setup.exe /silent /nodesktop` | Same, without a desktop shortcut |
+| `Uninstall.exe /quiet` | Uninstalls with no questions or messages |
+
+The setup exits with code 0 when the install worked. Problems are written to `%TEMP%\TinyFPS-Setup.log` or `%TEMP%\TinyFPS-Uninstall.log`. Both still ask for admin rights.
+
 ## Hotkeys
 
 | Keys | Does |
@@ -134,12 +147,13 @@ Double-click **build.bat**. It uses the C# compiler built into Windows (.NET Fra
 
 ## Tests
 
-Double-click **test.bat** to build and run the unit tests. Like the app, they need nothing installed: `tests/TestKit.cs` is a tiny test runner built with the same compiler. Run `test.bat Overlay` to run only tests whose name contains "Overlay".
+Double-click **test.bat** to build and run the tests. Like the app, they need nothing installed: `tests/TestKit.cs` is a tiny test runner built with the same compiler. Run `test.bat Overlay` to run only tests whose name contains "Overlay".
 
 - `tests/AppTests.cs` covers settings, per-game layouts, FPS and 1% low maths, swap-chain picking, benchmarks, the overlay's rendering, the OBS file and the settings window.
 - `tests/SetupTests.cs` covers when the uninstaller may remove the install folder, and that the installer carries its files.
+- `tests/SystemTests.cs` runs the real thing: installs `TinyFPS-Setup.exe` silently into a temporary folder, checks the files, shortcuts and Installed apps entry, uninstalls and checks everything is gone. It also draws real DirectX frames at 50 FPS and checks TinyFPS's frame reader counts them right. These need admin rights, so locally they show as SKIP unless you run `test.bat` as administrator (after `build.bat`). They also skip if TinyFPS is installed or running, so they never touch your own install.
 
-GitHub Actions builds and tests TinyFPS on every push to `master` and every pull request; the run's page under **Actions** shows the results and has the exes to download. When a release is published, the tests run before the installer is attached, so a release with failing tests gets no installer.
+GitHub Actions builds and tests TinyFPS on every push to `master` and every pull request; the run's page under **Actions** shows the results and has the exes to download. GitHub's machines run as admin, so every run includes the system tests too. When a release is published, the tests run before the installer is attached, so a release with failing tests gets no installer.
 
 ## License
 
