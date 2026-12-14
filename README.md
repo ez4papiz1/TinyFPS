@@ -59,7 +59,7 @@ Use **Settings > Apps > Installed apps > TinyFPS > Uninstall**, or run `Uninstal
 | OBS | Writes the stats to `Documents\TinyFPS\OBS stats.txt` for OBS (see below) |
 | Start with Windows | Creates a scheduled task that starts TinyFPS at logon with admin rights, so there's no UAC prompt |
 
-While the settings window is open, the counter shows sample values in the layout you're editing, so you can see changes live.
+While the settings window is open and no game is showing, the counter shows sample values labelled **PREVIEW** in the layout you're editing, so you can see changes live. It disappears when you close settings.
 
 ## Benchmarks
 

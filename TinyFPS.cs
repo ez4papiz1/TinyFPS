@@ -1778,6 +1778,7 @@ namespace TinyFps
             bool showFps = settings.ShowFps || (extras.Count == 0 && !settings.ShowGraph);
             if (showFps) lines.Add(fpsText);
             foreach (string[] x in extras) lines.Add(x[0] + " " + x[2]);
+            if (fps < 0) lines.Add("PREVIEW");   // sample values while settings are open, not a real reading
             if (source.IsRecording)
             {
                 if (lines.Count > 0) lines[0] += " REC";
